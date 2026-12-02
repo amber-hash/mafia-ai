@@ -61,7 +61,7 @@ class NaiveBot(Bot):
         return self.protectPartner(view, self.rng.choice(leaders))
     
     def accuse(self, view):
-        return self.bote(view)
+        return self.vote(view)
     
 class BandwagonerBot(Bot):
 #same as naive bot, but counts votes instead of accusations
@@ -113,3 +113,22 @@ class QuietBot(Bot):
     def vote(self, view):
         candidates = [p for p in view.public.alive if p != view.id]
         return self.protectPartner(view, self.rng.choice(candidates))
+
+
+# --- The factory the engine uses to build one bot per seat --------------------
+#
+# engine.Game calls this once per player:
+#     bot_factory(player_id, is_impostor, partner, rng) -> bot
+#
+# We ignore player_id / is_impostor / partner here, because every bot reads
+# those from the PlayerView it is handed on each turn instead. All we do is
+# pick which personality sits in this seat, using the game's own generator so
+# the whole game stays reproducible from its seed.
+
+PERSONALITIES = [RandomBot, NaiveBot, BandwagonerBot, GrudgeHolderBot, QuietBot]
+
+
+def bot_factory(player_id, is_impostor, partner, rng):
+    """Pick a random personality for this seat."""
+    personality = rng.choice(PERSONALITIES)
+    return personality(rng)
