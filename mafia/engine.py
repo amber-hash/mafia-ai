@@ -34,7 +34,7 @@ from .state import (
     Winner,
 )
 
-N_PLAYERS = 8
+N_PLAYERS = 12
 N_IMPOSTORS = 2
 MAX_ROUNDS = 20
 

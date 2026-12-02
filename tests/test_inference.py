@@ -5,6 +5,7 @@ import random
 
 import pytest
 
+from mafia.agents import check_agent_contract
 from mafia.engine import play_game
 from mafia.inference import (
     JointBayesAgent,
@@ -17,6 +18,11 @@ from mafia.inference import (
 from mafia.likelihood import vote_likelihood
 from mafia.players import QuietBot, RandomBot
 from mafia.state import Elimination, PublicState, Vote
+
+
+ALL_VARIANTS = [JointBayesAgent(model="v1")] + \
+               [JointBayesAgent(model=m, use_accusations=a)
+                for m in ("v2", "v3") for a in (False, True)]
 
 
 # --- helpers --------------------------------------------------------------------
@@ -198,21 +204,22 @@ def games():
 
 
 def test_contract_holds_after_every_round(games):
-    agent = JointBayesAgent()
-    for g in games[:100]:
-        for r in range(1, g.public.round + 1):
-            check_contract(agent, truncate(g.public, r))
+    for agent in ALL_VARIANTS:
+        for g in games[:40]:
+            for r in range(1, g.public.round + 1):
+                check_contract(agent, truncate(g.public, r))
+                check_agent_contract(agent, truncate(g.public, r))
 
 
 def test_true_world_usually_rises(games):
-    """Before any reveal, compare the true pair's posterior against its prior 1/28."""
-    agent = JointBayesAgent()
+    """Before any reveal, compare the true pair's posterior against the hard-evidence one."""
+    agent = JointBayesAgent(model="v1")
     above = total = 0
     for g in games:
         truth = tuple(i for i, r in enumerate(g.secret.true_roles) if r == "impostor")
         # round-1 votes only, with no vote elimination reveal yet
         first = g.public.votes and PublicState(
-            alive=tuple(p for p in range(8)
+            alive=tuple(p for p in range(len(g.secret.true_roles))
                         if p not in {e.player for e in g.public.eliminations
                                      if e.round == 1 and e.cause == "night"}),
             round=1,
@@ -246,12 +253,13 @@ def log_loss(agent, games):
 
 def test_votes_add_information_beyond_hard_evidence(games):
     """With an exact likelihood, using votes must beat ignoring them."""
-    assert log_loss(JointBayesAgent(), games) < log_loss(JointBayesAgent(use_votes=False), games)
+    assert log_loss(JointBayesAgent(model="v1"), games) < \
+        log_loss(JointBayesAgent(use_votes=False), games)
 
 
 def test_calibrated_when_the_likelihood_is_exact(games):
     """Bin every prediction; the impostor rate in each bin should match its mean."""
-    agent = JointBayesAgent()
+    agent = JointBayesAgent(model="v1")
     bins = [[0, 0.0, 0] for _ in range(5)]          # count, sum of predictions, hits
     for g in games:
         for r in range(1, g.public.round + 1):
@@ -265,3 +273,217 @@ def test_calibrated_when_the_likelihood_is_exact(games):
     for count, s, hits in bins:
         if count >= 200:
             assert hits / count == pytest.approx(s / count, abs=0.06)
+
+
+# =============================================================================
+# Week 3: likelihood v2 and v3
+# =============================================================================
+
+from itertools import product
+
+from mafia import players
+from mafia.inference import (
+    Action,
+    action_log_likelihoods,
+    personality_posterior,
+    public_actions,
+)
+from mafia.likelihood import (
+    PERSONALITIES,
+    accusation_distribution,
+    base_vote_distribution,
+    protected_prob,
+)
+from mafia.players import bot_factory
+from mafia.state import Accusation, PlayerView
+
+
+@pytest.fixture(scope="module")
+def mixed_games():
+    """Real games with all five personalities, the setting the project reports on."""
+    return [play_game(seed, bot_factory) for seed in range(1000, 1150)]
+
+
+def test_personality_names_match_players_py():
+    assert PERSONALITIES == tuple(c.__name__ for c in players.PERSONALITIES)
+
+
+@pytest.mark.parametrize("k", PERSONALITIES)
+def test_base_distribution_uniform_when_history_is_empty(k):
+    q = base_vote_distribution(k, 0, range(8), 1, (), ())
+    assert set(q) == set(range(1, 8))
+    assert all(x == pytest.approx(1 / 7) for x in q.values())
+
+
+def test_protection_with_uniform_q_reproduces_v1():
+    alive = range(8)
+    q = {t: 1 / 7 for t in range(1, 8)}
+    for world in [(1, 2), (0, 1), (0, 99)]:
+        partner = 1 if world == (0, 1) else None
+        for t in range(1, 8):
+            assert protected_prob(q, t, 0, partner, alive) == \
+                pytest.approx(vote_likelihood(0, t, world, alive))
+
+
+def test_ties_split_evenly_over_the_leaders():
+    accs = (Accusation(1, 5, 2), Accusation(1, 6, 3), Accusation(1, 7, 4))
+    q = base_vote_distribution("NaiveBot", 0, range(8), 1, (), accs)
+    assert q == {1: 0, 2: 1 / 3, 3: 1 / 3, 4: 1 / 3, 5: 0, 6: 0, 7: 0}
+
+
+def test_bandwagoner_reads_only_last_round():
+    votes = (Vote(1, 1, 2), Vote(1, 3, 2), Vote(2, 1, 5))
+    q = base_vote_distribution("BandwagonerBot", 0, range(8), 3, votes, ())
+    assert q[5] == 1.0          # round 2 only; round 1's two votes for 2 don't count
+
+
+def test_grudge_counts_accusations_aimed_at_the_voter():
+    accs = (Accusation(1, 4, 0), Accusation(1, 4, 0), Accusation(1, 5, 0),
+            Accusation(1, 0, 6), Accusation(1, 2, 3))
+    q = base_vote_distribution("GrudgeHolderBot", 0, range(8), 1, (), accs)
+    assert q[4] == 1.0          # 4 accused me twice; my own accusation of 6 is ignored
+
+
+def test_v2_normalises_on_real_states(mixed_games):
+    """For every personality and every kind of world, P(t) sums to 1 over legal t."""
+    for g in mixed_games[:30]:
+        for a in public_actions(g.public, use_accusations=True):
+            legal = sorted(p for p in a.alive if p != a.seat)
+            for k in PERSONALITIES:
+                if a.kind == "vote":
+                    q = base_vote_distribution(k, a.seat, a.alive, a.round,
+                                               a.votes_seen, a.accusations_seen)
+                    prot = True
+                else:
+                    q, prot = accusation_distribution(k, a.seat, a.alive, a.round,
+                                                      a.votes_seen, a.accusations_seen)
+                assert sum(q.values()) == pytest.approx(1.0)
+                for partner in [None] + legal:
+                    if not prot:
+                        continue
+                    total = sum(protected_prob(q, t, a.seat, partner, a.alive)
+                                for t in legal)
+                    assert total == pytest.approx(1.0), (k, partner)
+
+
+def test_mixture_never_rules_out_a_world(mixed_games):
+    """RandomBot gives every legal action > 0, so soft evidence alone never hits -inf."""
+    for g in mixed_games[:30]:
+        for a in public_actions(g.public, use_accusations=True):
+            per_k = action_log_likelihoods(a, 0.85)
+            for partner in per_k[0]:
+                assert max(d[partner] for d in per_k) > -math.inf
+
+
+def _simulate(bot_cls, view, method, n, seed):
+    bot = bot_cls(random.Random(seed))
+    counts = {}
+    for _ in range(n):
+        t = getattr(bot, method)(view)
+        counts[t] = counts.get(t, 0) + 1
+    return {t: c / n for t, c in counts.items()}
+
+
+def test_model_matches_the_real_bots_by_simulation(mixed_games):
+    """Run every bot class on real mid-game states and compare to the model.
+
+    This is the test that catches a mis-mirrored rule (wrong history, wrong round,
+    wrong tie-break). It checks votes and accusations, as innocent and as impostor.
+    """
+    checked = 0
+    for g in mixed_games[:6]:
+        last = g.public.round
+        acts = [a for a in public_actions(g.public, use_accusations=True) if a.round == last]
+        for a in acts[:: max(1, len(acts) // 4)]:
+            legal = sorted(p for p in a.alive if p != a.seat)
+            snap = PublicState(alive=tuple(sorted(a.alive)), round=a.round,
+                               votes=a.votes_seen, accusations=a.accusations_seen,
+                               eliminations=())
+            for partner in (None, legal[0]):
+                view = PlayerView(id=a.seat, is_impostor=partner is not None,
+                                  partner=partner, public=snap)
+                world = (a.seat, partner) if partner is not None else ()
+                for cls in players.PERSONALITIES:
+                    k = cls.__name__
+                    method = "vote" if a.kind == "vote" else "accuse"
+                    freq = _simulate(cls, view, method, 6000, seed=checked)
+                    per_k = action_log_likelihoods(
+                        Action(a.seat, a.kind, None, a.round, a.alive,
+                               a.votes_seen, a.accusations_seen), 0.85)
+                    for t in legal + ([None] if a.kind == "accuse" else []):
+                        if a.kind == "vote":
+                            q = base_vote_distribution(k, a.seat, a.alive, a.round,
+                                                       a.votes_seen, a.accusations_seen)
+                            model = protected_prob(q, t, a.seat, partner, a.alive)
+                        else:
+                            q, prot = accusation_distribution(
+                                k, a.seat, a.alive, a.round,
+                                a.votes_seen, a.accusations_seen)
+                            model = (protected_prob(q, t, a.seat, partner, a.alive)
+                                     if prot and t is not None else q.get(t, 0.0))
+                        assert freq.get(t, 0.0) == pytest.approx(model, abs=0.025), \
+                            (k, a.kind, partner, t)
+                    checked += 1
+    assert checked >= 100
+
+
+def test_v3_matches_brute_force_over_every_personality_assignment():
+    """Six players: sum over all 5^6 = 15,625 personality assignments by hand.
+
+    The factorised v3 posterior must agree exactly. This is the proof that the
+    16-billion-state problem really does collapse to a per-seat sum.
+    """
+    rng = random.Random(3)
+    n = 6
+    alive = list(range(n))
+    votes, accs = [], []
+    for r in (1, 2):
+        for s in alive:
+            if rng.random() < 0.6:
+                accs.append(Accusation(r, s, rng.choice([p for p in alive if p != s])))
+        for s in alive:
+            votes.append(Vote(r, s, rng.choice([p for p in alive if p != s])))
+    pub = PublicState(alive=tuple(alive), round=2, votes=tuple(votes),
+                      accusations=tuple(accs), eliminations=())
+
+    worlds, v3 = posterior(pub, model="v3", use_accusations=True)
+    actions = public_actions(pub, use_accusations=True)
+    tables = [action_log_likelihoods(a, 0.85) for a in actions]
+
+    brute = []
+    for w in worlds:
+        total = 0.0
+        for assignment in product(range(5), repeat=n):
+            lp = 0.0
+            for a, per_k in zip(actions, tables):
+                partner = next((p for p in w if p != a.seat), None) if a.seat in w else None
+                lp += per_k[assignment[a.seat]][partner]
+            total += math.exp(lp)
+        brute.append(total)
+    z = sum(brute)
+    for b, p in zip(brute, v3):
+        assert b / z == pytest.approx(p, rel=1e-9)
+
+
+def test_personality_posterior_sums_to_one(mixed_games):
+    for g in mixed_games[:20]:
+        for seat, d in personality_posterior(g.public).items():
+            assert sum(d.values()) == pytest.approx(1.0)
+            assert set(d) == set(PERSONALITIES)
+
+
+def test_v3_beats_v2_and_v1_on_mixed_games(mixed_games):
+    """The week 3 arc, as a regression test (150 games, final states)."""
+    from mafia.evaluate import log_loss as ll, true_impostors
+    def score(agent):
+        return sum(ll(agent.suspicion(g.public), true_impostors(g)) for g in mixed_games)
+    v1 = score(JointBayesAgent(model="v1"))
+    v3 = score(JointBayesAgent(model="v3", use_accusations=False))
+    full = score(JointBayesAgent())
+    assert full < v3 < v1
+
+
+def test_agent_names_are_distinct():
+    names = [a.name for a in ALL_VARIANTS] + [JointBayesAgent(use_votes=False).name]
+    assert len(set(names)) == len(names)
+    assert JointBayesAgent().name == "JointBayes"
