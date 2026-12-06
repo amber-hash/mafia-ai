@@ -21,6 +21,7 @@ import argparse
 
 from mafia.baselines import HeuristicAgent, PerPlayerBayesAgent, UniformAgent
 from mafia.engine import play_game
+from mafia.inference import JointBayesAgent
 from mafia.logio import count_games, save_games
 from mafia.players import bot_factory
 
@@ -57,7 +58,7 @@ def main() -> None:
         from mafia.evaluate import compare
         print(f"{count_games(args.evaluate)} games in {args.evaluate}\n")
         compare(
-            [UniformAgent, HeuristicAgent, PerPlayerBayesAgent],
+            [UniformAgent, HeuristicAgent, PerPlayerBayesAgent, JointBayesAgent],
             args.evaluate,
             n_impostors=args.impostors,
         )

@@ -1,8 +1,14 @@
 """
-TEMPORARY stand-in bots so the engine can run before Student B's bots exist.
+A minimal bot with no personality and no partner protection.
 
-Delete this file (or stop importing it) once B's real bots are plugged in.
-These deliberately have no personality and no partner protection.
+Originally a placeholder so the engine could run before the real bots existed.
+It is KEPT ON PURPOSE: tests/test_engine.py uses it to test the engine in
+isolation. Those tests are about turn order, win conditions and the invariants,
+and they should not depend on how any particular personality behaves - if a
+Population A bot changed, an engine test failing because of it would be
+misleading.
+
+Not used by demo.py or by any experiment; those all use players.bot_factory.
 """
 
 from __future__ import annotations
