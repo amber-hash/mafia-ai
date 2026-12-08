@@ -1,43 +1,3 @@
-"""
-The likelihood function (Student A, weeks 2 and 3).
-
-One question, answered for one vote:
-
-    "If THIS pair were the impostors, how probable was it that player v voted for t?"
-
-This is a model of how the bots generate votes. It mirrors Bot.protectPartner in
-players.py:
-
-    1. The bot picks a target uniformly from the m living players other than itself.
-    2. If it is an impostor and that pick landed on its partner, it rerolls with
-       probability 0.85 onto one of the other m - 1 players (not itself, not partner).
-
-Working that through gives four cases (m = living players other than the voter):
-
-    voter innocent in this world                    -> 1/m
-    voter impostor, partner dead                    -> 1/m
-    voter impostor, partner alive, t == partner     -> (1 - p) / m
-    voter impostor, partner alive, t != partner     -> 1/m + p / (m * (m - 1))
-
-with p = 0.85. The last line is "landed on t directly" (1/m) plus "landed on the
-partner, rerolled, and the reroll picked t" (1/m * p * 1/(m-1)).
-
-That is v1, and it is exact only for RandomBot and QuietBot.
-
-Week 3 (v2) keeps the protection step and replaces the uniform first pick with q(t),
-what each personality's own rule would pick before protection:
-
-    P(t = partner) = q(partner) * (1 - p)
-    P(t != partner) = q(t) + q(partner) * p / (m - 1)
-
-Substituting q = 1/m gives back the four v1 cases, so v2 is a strict generalisation.
-The five q's mirror players.py exactly (see base_vote_distribution).
-
-The file also models accusations (accusation_distribution), because they are the
-strongest clue to a seat's personality: QuietBot and BandwagonerBot never accuse,
-RandomBot accuses half the time, NaiveBot and GrudgeHolderBot always do.
-"""
-
 from __future__ import annotations
 
 import math
@@ -123,7 +83,7 @@ def uniform_over(legal: Sequence[int]) -> dict[int, float]:
 def leaders_or_uniform(counts: Counter, legal: Sequence[int]) -> dict[int, float]:
     """Mirror the bots' "most-counted wins, ties split by rng.choice" rule.
 
-    Ties split the mass EVENLY over the leaders (A4.2). Nobody counted means the
+    ties split the mass EVENLY over the leaders (A4.2). noobody counted means the
     bot falls back to a uniform pick, exactly as in round 1.
     """
     if not counts:
@@ -136,12 +96,7 @@ def leaders_or_uniform(counts: Counter, legal: Sequence[int]) -> dict[int, float
 def base_vote_distribution(personality: str, voter: int, alive: Collection[int],
                            round_num: int, votes: Sequence[Vote],
                            accusations: Sequence[Accusation]) -> dict[int, float]:
-    """q(t): what this personality's rule picks BEFORE partner protection.
-
-    `votes` and `accusations` are exactly what the bot could see at that moment:
-    for a vote, votes from earlier rounds and accusations up to and including
-    this round. Each branch mirrors one class in players.py.
-    """
+   
     legal = sorted(p for p in alive if p != voter)
 
     if personality in ("RandomBot", "QuietBot"):
@@ -183,17 +138,7 @@ def protected_prob(q: Dist, target: int, voter: int, partner: Optional[int],
 def accusation_distribution(personality: str, voter: int, alive: Collection[int],
                             round_num: int, votes: Sequence[Vote],
                             accusations: Sequence[Accusation]) -> tuple[dict, bool]:
-    """Distribution over this seat's accusation (a player id, or None for silence).
-
-    Returns (dist, protected): whether protectPartner applies to it. Mirrors:
-        RandomBot       50% silent, else uniform; does NOT call protectPartner
-        QuietBot        never accuses (inherits Bot.accuse)
-        BandwagonerBot  never accuses (inherits Bot.accuse)
-        NaiveBot        accuse = self.vote(view), so its vote rule, protected
-        GrudgeHolderBot accuse = self.vote(view), likewise
-    `accusations` here are only those from EARLIER rounds: the accusation phase
-    sees the snapshot taken before anyone accuses this round.
-    """
+    
     legal = sorted(p for p in alive if p != voter)
     if personality in ("QuietBot", "BandwagonerBot"):
         return {NO_ACCUSATION: 1.0}, False

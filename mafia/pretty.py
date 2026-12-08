@@ -1,8 +1,3 @@
-"""
-Print one game as a readable story, for the Sunday-night "could a human solve
-this?" check. Public events first; true roles only at the very bottom.
-"""
-
 from __future__ import annotations
 
 from .state import GameRecord

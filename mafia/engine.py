@@ -1,19 +1,3 @@
-"""
-The Referee (Student A).
-
-Runs one game of Mafia from start to finish:
-
-    round 1: night -> win check -> accusations -> votes -> elimination -> win check
-    round 2: ...
-
-The small pieces (assign_roles, tally_votes, check_winner) are plain functions so
-you can test each one by hand. The Game class glues them together.
-
-Randomness rule: ONE random.Random(seed) per game, created in Game.__init__ and
-passed to everything that needs randomness, including the bots. Never call
-random.choice() / random.random() at module level anywhere in the project.
-"""
-
 from __future__ import annotations
 
 import random
@@ -77,10 +61,7 @@ def assign_roles(rng: random.Random,
 
 
 def partner_of(player: int, roles: Sequence[Role]) -> Optional[int]:
-    """The other impostor's id if `player` is an impostor, else None.
-
-    This is the ONLY private information anyone ever gets.
-    """
+    
     if roles[player] != IMPOSTOR:
         return None
     return next(p for p, r in enumerate(roles) if r == IMPOSTOR and p != player)
@@ -89,11 +70,7 @@ def partner_of(player: int, roles: Sequence[Role]) -> Optional[int]:
 # --- Task 3 (helper): count the votes -----------------------------------------
 
 def tally_votes(round_votes: Sequence[Vote], rng: random.Random) -> int:
-    """Return the player who is thrown out.
-
-    Most votes wins. On a tie, pick one of the tied players at random using the
-    game's generator. Someone is always eliminated.
-    """
+    
     if not round_votes:
         raise ValueError("No votes to count")
     counts = Counter(v.target for v in round_votes)
@@ -105,12 +82,7 @@ def tally_votes(round_votes: Sequence[Vote], rng: random.Random) -> int:
 # --- Task 4: is the game over? -------------------------------------------------
 
 def check_winner(alive: Sequence[int], roles: Sequence[Role]) -> Optional[Winner]:
-    """Run after EVERY death.
-
-    Innocents win when no impostors are left.
-    Impostors win when living impostors >= living innocents.
-    Otherwise None (keep playing).
-    """
+    
     imps = sum(1 for p in alive if roles[p] == IMPOSTOR)
     inns = len(alive) - imps
     if imps == 0:

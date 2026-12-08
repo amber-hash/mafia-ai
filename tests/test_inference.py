@@ -1,4 +1,3 @@
-"""Tests for Student A's joint agent: python -m pytest -q tests/test_inference.py"""
 
 import math
 import random
@@ -131,12 +130,7 @@ def test_revealed_innocents_appear_in_no_world():
 # --- the demo idea: anti-correlation ----------------------------------------------
 
 def test_revealing_one_impostor_points_at_the_partner():
-    """Knowing about one impostor tells you about the other.
-
-    Over five rounds player 4 votes for everyone except player 6. On its own that
-    barely moves anyone. Once 4 is revealed as an impostor, those votes become
-    "4 kept avoiding 6", which is exactly what protectPartner does, so 6 jumps.
-    """
+   
     others = [0, 1, 2, 3, 5, 7]
     votes = [Vote(r, 4, others[(r - 1) % 6]) for r in range(1, 6)]
     before = JointBayesAgent().suspicion(state(alive=range(8), votes=votes, round_num=5))
@@ -148,12 +142,7 @@ def test_revealing_one_impostor_points_at_the_partner():
 
 
 def test_joint_belief_is_anticorrelated_from_votes_alone():
-    """Votes alone create "not both of these" structure that marginals can't hold.
-
-    Players 0 and 1 vote for each other repeatedly. Impostors avoid voting for
-    their partner, so the pair (0, 1) is pushed DOWN, even though 0 and 1 each
-    individually look about average.
-    """
+   
     alive = range(8)
     votes = []
     for r in range(1, 6):

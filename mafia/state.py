@@ -1,20 +1,3 @@
-"""
-Data structures shared by the engine (Student A) and the bots (Student B).
-
-The single most important idea in this file: there are TWO piles of information.
-
-  PublicState  - what any outside observer could see. The AI reads ONLY this.
-  SecretTruth  - everyone's real role, the seed, the winner. Used only for scoring.
-
-They are separate classes on purpose. The inference agent's function should take
-a PublicState and nothing else, so it physically cannot reach true_roles.
-
-Everything bots receive is frozen (immutable tuples, frozen dataclasses), so a
-buggy bot can't accidentally edit the game history.
-
-Player ids are 0..7 everywhere. Never 1..8.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -124,11 +107,7 @@ class SecretTruth:
 
 @dataclass(frozen=True)
 class GameRecord:
-    """A finished game. Keeps the two piles side by side but never merged.
 
-    When the AI is evaluated, hand it record.public and keep record.secret
-    for the answer key.
-    """
     public: PublicState
     secret: SecretTruth
 

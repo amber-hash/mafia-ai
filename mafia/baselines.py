@@ -1,20 +1,3 @@
-"""
-The three baseline agents (Student B owns this file).
-
-These exist so that Student A's joint-posterior agent has something to be
-measured against. A result is only meaningful relative to something else.
-
-  UniformAgent          - knows nothing. The floor every agent must beat.
-  HeuristicAgent        - hand-written suspicion scores. The strawman: it looks
-                          plausible and should fail calibration badly.
-  PerPlayerBayesAgent   - proper Bayesian updating, but tracking each player
-                          INDEPENDENTLY. This is the important one: it is the
-                          ablation the project's whole novelty claim rests on.
-
-PARTNER_PROTECTION below must match the value the bots actually use in
-players.py. If one changes, change both.
-"""
-
 from __future__ import annotations
 
 from .agents import (
@@ -52,12 +35,6 @@ MEAN_FIELD_SWEEPS = 1
 # --- Shared bookkeeping -------------------------------------------------------
 
 def alive_during_vote(public: PublicState, r: int) -> set[int]:
-    """Who was alive when round r's votes were cast.
-
-    Order inside a round is: night kill, then accusations, then votes, then the
-    vote elimination. So by voting time in round r, the dead are everyone
-    eliminated in an earlier round, plus round r's night victim.
-    """
     n = n_players_of(public)
     dead = {
         e.player
@@ -70,12 +47,6 @@ def alive_during_vote(public: PublicState, r: int) -> set[int]:
 # --- 1. The floor -------------------------------------------------------------
 
 class UniformAgent(Agent):
-    """No reasoning at all: spread the living impostors evenly over the living.
-
-    This is the number every other agent has to beat. Anything scoring WORSE
-    than this is not weakly informative, it is actively broken - it is putting
-    probability mass in the wrong places - and we want that caught immediately.
-    """
 
     name = "Uniform"
 
@@ -90,22 +61,6 @@ class UniformAgent(Agent):
 # --- 2. The strawman ----------------------------------------------------------
 
 class HeuristicAgent(Agent):
-    """Hand-written suspicion points, normalised into probabilities at the end.
-
-    This is deliberately the WRONG way to do it. The rules below are the sort
-    of thing that sounds sensible if you have never met Bayes' rule:
-
-      +2  voted for someone later revealed INNOCENT   (you got it wrong)
-      -2  voted for someone later revealed IMPOSTOR   (you got it right)
-      -1  were accused by a revealed IMPOSTOR         (impostors blame innocents)
-      +1  never accused anybody                      (lurking)
-      +0.4 per round survived                        (impostors tend to survive)
-
-    Its job in the report is to rank players reasonably well and still be
-    badly CALIBRATED - the numbers it emits are not real probabilities, because
-    nothing in the construction made them so. Showing that gap is a real
-    result, because this is what most people would build by instinct.
-    """
 
     name = "Heuristic"
 
@@ -150,49 +105,6 @@ class HeuristicAgent(Agent):
 # --- 3. The important one -----------------------------------------------------
 
 class PerPlayerBayesAgent(Agent):
-    """Correct Bayesian updating, under the assumption that players are
-    INDEPENDENT of one another.
-
-    This is NOT a weak baseline thrown in to lose. It does the same arithmetic
-    as Student A's joint agent - Bayes' rule, in odds form, on real evidence.
-    It differs in exactly one respect: it keeps one number per player instead
-    of a distribution over impostor PAIRS.
-
-    That one difference is the experiment. Impostors come in pairs, so learning
-    something about one tells you something about the other. A per-player model
-    cannot represent that relationship, and the gap between this agent's scores
-    and A's is precisely the value of being able to.
-
-    ---------------------------------------------------------------------------
-    The evidence, and why it has to be approximated here
-
-    The only signal in the game is partner protection: an impostor who is about
-    to vote for their partner picks someone else instead, 85% of the time. So a
-    vote from v to t is evidence against "v and t are BOTH impostors".
-
-    That is a statement about a pair. This agent cannot hold a belief about a
-    pair, so it does the standard approximation - mean-field - and folds the
-    other player's current probability into the likelihood as if it were a
-    fixed, known quantity.
-
-    With m legal targets and p = P(v is an impostor), the likelihood ratio for
-    the target t is:
-
-        P(vote | t impostor)     p*0.15/m + (1-p)/m            1 - 0.85p
-        -------------------- = ------------------------- = -------------------
-        P(vote | t innocent)    p*(1/m + 0.85/(m(m-1)))     1 + 0.85p/(m-1)
-                                 + (1-p)/m
-
-    Read it in plain English: if v is probably an impostor, then v voting for t
-    is evidence that t is NOT v's partner - so t becomes LESS suspicious. The
-    same argument runs the other way round for v, using t's probability.
-
-    Because each update needs the other player's probability, and that one is
-    also being updated, we sweep over the evidence a few times and let the
-    numbers settle. That iteration is itself the approximation: the joint agent
-    needs no sweeps, because it never has to pretend the two are independent.
-    ---------------------------------------------------------------------------
-    """
 
     name = "PerPlayerBayes"
 

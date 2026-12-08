@@ -1,8 +1,3 @@
-"""
-One test (or a few) per "Done when" line in Student A's tasks.
-Run with:  python -m pytest -q
-"""
-
 import json
 import random
 

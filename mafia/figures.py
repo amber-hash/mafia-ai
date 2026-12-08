@@ -1,13 +1,3 @@
-"""
-Shared plotting and table helpers for the experiment scripts (Student B).
-
-Every exp_*.py script writes its figure to figures/ and its numbers to
-results/ as both a markdown table (paste into the report) and a CSV (so the
-numbers can be re-read without re-running an experiment that takes minutes).
-
-One consistent style everywhere, set here rather than repeated in each script.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -65,11 +55,7 @@ def save_fig(fig, name: str) -> str:
 
 
 def save_table(rows: Sequence[dict], name: str, headers: Sequence[str] | None = None) -> None:
-    """Write rows to results/<name>.csv and results/<name>.md.
-
-    The markdown version is meant to be pasted straight into the report, so the
-    columns are already in a sensible order and the numbers already rounded.
-    """
+    
     if not rows:
         print(f"  (no rows for {name})")
         return

@@ -1,21 +1,3 @@
-"""
-Sanity statistics for a batch of games (Student B owns this file).
-
-This is the health check. It does not evaluate any AI - it asks whether the
-GAMES themselves are reasonable. Run it on every new batch before trusting any
-result built on top of it.
-
-What to look for:
-
-  Impostor win rate near 0% or 100%  -> the engine or the bots are broken, or
-                                        the game is so one-sided that there is
-                                        nothing to infer.
-  Mean rounds under ~2               -> games end before any evidence builds
-                                        up, so the AI has almost nothing to
-                                        work from.
-  One personality never appearing    -> the factory is not sampling evenly.
-"""
-
 from __future__ import annotations
 
 import sys
