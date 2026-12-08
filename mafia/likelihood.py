@@ -48,9 +48,10 @@ from .state import Accusation, Vote
 
 PARTNER_PROTECTION = 0.85
 
-# Same order and names as players.PERSONALITIES. bot_factory picks one uniformly.
+# same order and names as players.PERSONALITIES. bot_factory picks one uniformly
 PERSONALITIES = ("RandomBot", "NaiveBot", "BandwagonerBot", "GrudgeHolderBot", "QuietBot")
-NO_ACCUSATION = None            # the "target" of a round where a seat stayed silent
+# the "target" of a round where a seat stayed silent
+NO_ACCUSATION = None            
 
 
 def partner_in_world(voter: int, world: Collection[int]) -> Optional[int]:
@@ -79,7 +80,7 @@ def vote_likelihood(voter: int,
     night kill, before that round's vote elimination).
     """
     if voter not in alive_at_vote or target not in alive_at_vote or target == voter:
-        # The engine would have raised BotError, so this vote cannot exist.
+        # the engine would have raised BotError, so this vote cannot exist.
         raise ValueError(f"Illegal vote {voter} -> {target} for alive set {sorted(alive_at_vote)}")
 
     m = len(alive_at_vote) - 1                      # legal targets for this voter
@@ -89,7 +90,7 @@ def vote_likelihood(voter: int,
         return 1.0 / m                              # innocent, or nobody to protect
 
     if m == 1:
-        # Only the partner is left to vote for, so the reroll has nowhere to go.
+        # only the partner is left to vote for, so the reroll has nowhere to go.
         # (Can't happen with 8 players: the game is over by then. Kept for safety.)
         return 1.0
 

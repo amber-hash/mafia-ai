@@ -115,14 +115,14 @@ class QuietBot(Bot):
         return self.protectPartner(view, self.rng.choice(candidates))
 
 
-# --- The factory the engine uses to build one bot per seat --------------------
+# --- the factory the engine uses to build one bot per seat --------------------
 #
 # engine.Game calls this once per player:
 #     bot_factory(player_id, is_impostor, partner, rng) -> bot
 #
-# We ignore player_id / is_impostor / partner here, because every bot reads
+# We ignore player_id / is_impostor / partner here because every bot reads
 # those from the PlayerView it is handed on each turn instead. All we do is
-# pick which personality sits in this seat, using the game's own generator so
+# pick which personality sits in this seat using the game's own generator so
 # the whole game stays reproducible from its seed.
 
 PERSONALITIES = [RandomBot, NaiveBot, BandwagonerBot, GrudgeHolderBot, QuietBot]

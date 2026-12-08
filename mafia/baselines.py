@@ -30,7 +30,7 @@ from .state import IMPOSTOR, INNOCENT, PublicState
 
 PARTNER_PROTECTION = 0.85
 
-# One sweep, not three - and this is a measured result, not a guess.
+# one sweep, not three - and this is a measured result, not a guess.
 #
 # Over 300 games, iterating the mean-field update makes the agent steadily
 # WORSE calibrated even though its ranking barely moves:

@@ -38,7 +38,7 @@ def test_impostors_know_each_other_innocents_know_nothing():
             assert partner_of(i, roles) is None
 
 
-# --- Task 2: night ---------------------------------------------------------------
+# --- taask 2: night ---------------------------------------------------------------
 
 def test_night_kills_one_living_innocent():
     g = Game(3, stand_in_factory)

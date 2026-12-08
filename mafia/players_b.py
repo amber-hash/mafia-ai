@@ -35,7 +35,7 @@ from collections import Counter
 from .players import Bot
 
 
-# --- 1. Retaliation -----------------------------------------------------------
+# --- 1. retaliation -----------------------------------------------------------
 
 class TitForTatBot(Bot):
     """Votes for whoever voted for ME last round.
@@ -64,7 +64,7 @@ class TitForTatBot(Bot):
         return self.vote(view)
 
 
-# --- 2. Going against the crowd -----------------------------------------------
+# --- 2. going against the crowd -----------------------------------------------
 
 class ContrarianBot(Bot):
     """Votes for whoever got the FEWEST votes last round.
@@ -87,7 +87,7 @@ class ContrarianBot(Bot):
         return self.protectPartner(view, self.rng.choice(leaders))
 
 
-# --- 3. Reactive silence ------------------------------------------------------
+# --- 3. reactive silence ------------------------------------------------------
 
 class SilentUntilAccusedBot(Bot):
     """Says nothing until somebody accuses it, then accuses back.
@@ -120,7 +120,7 @@ class SilentUntilAccusedBot(Bot):
         return self.vote(view)
 
 
-# --- 4. Noise -----------------------------------------------------------------
+# --- 4. noise -----------------------------------------------------------------
 
 class ErraticBot(Bot):
     """Mostly follows the most-accused rule, but ignores it 30% of the time.

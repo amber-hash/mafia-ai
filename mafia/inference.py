@@ -56,9 +56,9 @@ from .likelihood import (
 )
 from .state import IMPOSTOR, Accusation, PublicState, Vote
 
-try:                                    # Student B's shared contract (mafia/agents.py)
+try:                                   
     from .agents import Agent
-except ImportError:                     # not pushed yet: fall back so this file still runs
+except ImportError:                     
     Agent = object
 
 World = tuple[int, ...]
@@ -333,7 +333,7 @@ def personality_posterior(public: PublicState,
     return {seat: dict(zip(PERSONALITIES, probs)) for seat, probs in sorted(out.items())}
 
 
-# --- A6: marginalise ------------------------------------------------------------
+# --- A6: marginalize ------------------------------------------------------------
 
 def marginals(worlds: Sequence[World], probs: Sequence[float],
               alive: Sequence[int]) -> dict[int, float]:
@@ -346,7 +346,7 @@ def marginals(worlds: Sequence[World], probs: Sequence[float],
     return {p: min(1.0, max(0.0, x)) for p, x in out.items()}   # clip float fuzz
 
 
-# --- The agent ------------------------------------------------------------------
+# --- the agent ------------------------------------------------------------------
 
 class JointBayesAgent(Agent):
     """Tracks a probability for every impostor pair, reports per-player suspicion.

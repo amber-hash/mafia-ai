@@ -30,8 +30,8 @@ IMPOSTOR: Role = "impostor"
 INNOCENT: Role = "innocent"
 
 
-# --- Single events ------------------------------------------------------------
-# NamedTuples so you can write v.voter instead of v[1], but they still behave
+# --- single events ------------------------------------------------------------
+# namedTuples so you can write v.voter instead of v[1], but they still behave
 # like plain tuples (and turn into JSON lists).
 
 class Vote(NamedTuple):

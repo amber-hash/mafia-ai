@@ -34,7 +34,7 @@ EPS = 1e-15                 # keeps log() away from zero
 N_BOOTSTRAP = 2000
 
 
-# --- Per-game scoring ---------------------------------------------------------
+# ---pPer-game scoring ---------------------------------------------------------
 
 def true_impostors(rec: GameRecord) -> set[int]:
     """The answer key. Only ever used for SCORING, never given to an agent."""
@@ -200,7 +200,7 @@ def bootstrap_ci(values: Sequence[float], n_resamples: int = N_BOOTSTRAP,
     return (lo, hi)
 
 
-# --- The harness --------------------------------------------------------------
+# --- the harness --------------------------------------------------------------
 
 @dataclass
 class Results:

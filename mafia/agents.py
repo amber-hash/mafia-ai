@@ -21,7 +21,7 @@ from .state import IMPOSTOR, PublicState
 N_IMPOSTORS_DEFAULT = 2
 
 
-# --- The contract -------------------------------------------------------------
+# --- the contract -------------------------------------------------------------
 
 class Agent:
     """Base class for anything that guesses who the impostors are.
@@ -45,7 +45,7 @@ class Agent:
         raise NotImplementedError
 
 
-# --- Helpers every agent needs ------------------------------------------------
+# --- helpers every agent needs ------------------------------------------------
 
 def n_players_of(public: PublicState) -> int:
     """Total players the game started with: the living plus the dead."""
@@ -109,7 +109,7 @@ def normalise(scores: dict[int, float], total: float) -> dict[int, float]:
             break
         p = {k: min(1.0, v * (total / s)) for k, v in p.items()}
 
-        # If everything is pinned at 1 we cannot grow any further.
+        # if everything is pinned at 1 we cannot grow any further.
         if all(v >= 1.0 - 1e-12 for v in p.values()):
             break
 

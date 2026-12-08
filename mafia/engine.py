@@ -39,7 +39,7 @@ N_IMPOSTORS = 2
 MAX_ROUNDS = 20
 
 
-# --- Errors -------------------------------------------------------------------
+# --- errors -------------------------------------------------------------------
 
 class BotError(Exception):
     """A bot returned something illegal (itself, a dead player, None for a vote...).
@@ -53,7 +53,7 @@ class RoundCapExceeded(RuntimeError):
     """The game ran past MAX_ROUNDS. With 8 players that can only be a bug."""
 
 
-# --- The bot contract (Student B implements this) -----------------------------
+# --- the bot contract (Student B implements this) -----------------------------
 
 class BotLike(Protocol):
     def accuse(self, view: PlayerView) -> Optional[int]: ...
