@@ -1,262 +1,162 @@
 from __future__ import annotations
 
-import random
+import math
 from collections import Counter
-from typing import Callable, Optional, Protocol, Sequence
+from typing import Collection, Mapping, Optional, Sequence
 
-from .state import (
-    IMPOSTOR,
-    INNOCENT,
-    Accusation,
-    Elimination,
-    GameRecord,
-    PlayerView,
-    PublicState,
-    Role,
-    SecretTruth,
-    Vote,
-    Winner,
-)
+from .state import Accusation, Vote
 
-N_PLAYERS = 12
-N_IMPOSTORS = 2
-MAX_ROUNDS = 20
+PARTNER_PROTECTION = 0.85
+
+# same order and names as players.PERSONALITIES. bot_factory picks one uniformly
+PERSONALITIES = ("RandomBot", "NaiveBot", "BandwagonerBot", "GrudgeHolderBot", "QuietBot")
+# the "target" of a round where a seat stayed silent
+NO_ACCUSATION = None            
 
 
-# --- errors -------------------------------------------------------------------
+def partner_in_world(voter: int, world: Collection[int]) -> Optional[int]:
+    """The voter's partner if the voter is an impostor in this world, else None.
 
-class BotError(Exception):
-    """A bot returned something illegal (itself, a dead player, None for a vote...).
-
-    We raise instead of quietly fixing it: a silent fix would hide a bug in the
-    bot and change the behaviour the AI is supposed to learn.
+    The bots model exactly one partner, so this only makes sense for pairs.
     """
-
-
-class RoundCapExceeded(RuntimeError):
-    """The game ran past MAX_ROUNDS. With 12 players that can only be a bug."""
-
-
-# --- the bot contract (Student B implements this) -----------------------------
-
-class BotLike(Protocol):
-    def accuse(self, view: PlayerView) -> Optional[int]: ...
-    def vote(self, view: PlayerView) -> int: ...
-
-
-# A bot factory builds the bot for one seat. The engine hands it the seat number,
-# the player's private info, and the game's shared random generator.
-#   factory(player_id, is_impostor, partner, rng) -> bot
-BotFactory = Callable[[int, bool, Optional[int], random.Random], BotLike]
-
-
-# --- Task 1: deal out the roles -----------------------------------------------
-
-def assign_roles(rng: random.Random,
-                 n_players: int = N_PLAYERS,
-                 n_impostors: int = N_IMPOSTORS) -> tuple[Role, ...]:
-    """Secretly pick n_impostors players. Returns roles[i] for each player i."""
-    impostors = set(rng.sample(range(n_players), n_impostors))
-    return tuple(IMPOSTOR if i in impostors else INNOCENT for i in range(n_players))
-
-
-def partner_of(player: int, roles: Sequence[Role]) -> Optional[int]:
-    
-    if roles[player] != IMPOSTOR:
+    if voter not in world:
         return None
-    return next(p for p, r in enumerate(roles) if r == IMPOSTOR and p != player)
+    others = [p for p in world if p != voter]
+    if len(others) != 1:
+        raise NotImplementedError(
+            "The partner-protection likelihood assumes exactly 2 impostors"
+        )
+    return others[0]
 
 
-# --- Task 3 (helper): count the votes -----------------------------------------
+def vote_likelihood(voter: int,
+                    target: int,
+                    world: Collection[int],
+                    alive_at_vote: Collection[int],
+                    protection: float = PARTNER_PROTECTION) -> float:
+    """P(voter voted for target | the impostors are exactly `world`).
 
-def tally_votes(round_votes: Sequence[Vote], rng: random.Random) -> int:
-    
-    if not round_votes:
-        raise ValueError("No votes to count")
-    counts = Counter(v.target for v in round_votes)
+    alive_at_vote is who was alive when the vote was cast (after that round's
+    night kill, before that round's vote elimination).
+    """
+    if voter not in alive_at_vote or target not in alive_at_vote or target == voter:
+        # the engine would have raised BotError, so this vote cannot exist.
+        raise ValueError(f"Illegal vote {voter} -> {target} for alive set {sorted(alive_at_vote)}")
+
+    m = len(alive_at_vote) - 1                      # legal targets for this voter
+    partner = partner_in_world(voter, world)
+
+    if partner is None or partner not in alive_at_vote:
+        return 1.0 / m                              # innocent, or nobody to protect
+
+    if m == 1:
+        # only the partner is left to vote for, so the reroll has nowhere to go.
+        # (Can't happen with 12 players: the game is over by then. Kept for safety.)
+        return 1.0
+
+    if target == partner:
+        return (1.0 - protection) / m
+    return 1.0 / m + protection / (m * (m - 1))
+
+
+def vote_log_likelihood(voter: int,
+                        target: int,
+                        world: Collection[int],
+                        alive_at_vote: Collection[int],
+                        protection: float = PARTNER_PROTECTION) -> float:
+    """Same as vote_likelihood, in log-space. Returns -inf for an impossible vote."""
+    p = vote_likelihood(voter, target, world, alive_at_vote, protection)
+    return math.log(p) if p > 0 else -math.inf
+
+
+# =============================================================================
+# Week 3: likelihood v2
+# =============================================================================
+
+Dist = Mapping[Optional[int], float]        # target (or None) -> probability
+
+
+def uniform_over(legal: Sequence[int]) -> dict[int, float]:
+    return {t: 1.0 / len(legal) for t in legal}
+
+
+def leaders_or_uniform(counts: Counter, legal: Sequence[int]) -> dict[int, float]:
+    """Mirror the bots' "most-counted wins, ties split by rng.choice" rule.
+
+    ties split the mass EVENLY over the leaders (A4.2). noobody counted means the
+    bot falls back to a uniform pick, exactly as in round 1.
+    """
+    if not counts:
+        return uniform_over(legal)
     top = max(counts.values())
-    tied = sorted(p for p, c in counts.items() if c == top)  # sorted -> deterministic
-    return tied[0] if len(tied) == 1 else rng.choice(tied)
+    leaders = [t for t in legal if counts.get(t, 0) == top]
+    return {t: (1.0 / len(leaders) if t in leaders else 0.0) for t in legal}
 
 
-# --- Task 4: is the game over? -------------------------------------------------
+def base_vote_distribution(personality: str, voter: int, alive: Collection[int],
+                           round_num: int, votes: Sequence[Vote],
+                           accusations: Sequence[Accusation]) -> dict[int, float]:
+   
+    legal = sorted(p for p in alive if p != voter)
 
-def check_winner(alive: Sequence[int], roles: Sequence[Role]) -> Optional[Winner]:
+    if personality in ("RandomBot", "QuietBot"):
+        return uniform_over(legal)
+
+    if personality == "NaiveBot":           # most-accused player, ALL rounds so far
+        counts = Counter(a.target for a in accusations
+                         if a.target in alive and a.target != voter)
+        return leaders_or_uniform(counts, legal)
+
+    if personality == "BandwagonerBot":     # most-voted player, LAST round only
+        counts = Counter(v.target for v in votes
+                         if v.round == round_num - 1
+                         and v.target in alive and v.target != voter)
+        return leaders_or_uniform(counts, legal)
+
+    if personality == "GrudgeHolderBot":    # whoever has accused ME most
+        counts = Counter(a.accuser for a in accusations
+                         if a.target == voter
+                         and a.accuser in alive and a.accuser != voter)
+        return leaders_or_uniform(counts, legal)
+
+    raise ValueError(f"Unknown personality {personality!r}")
+
+
+def protected_prob(q: Dist, target: int, voter: int, partner: Optional[int],
+                   alive: Collection[int], protection: float = PARTNER_PROTECTION) -> float:
+    """P(final target) after protectPartner is applied to a first pick drawn from q."""
+    if partner is None or partner not in alive:
+        return q.get(target, 0.0)
+    m = len(alive) - 1
+    if m == 1:                              # nobody else to redirect to
+        return q.get(target, 0.0)
+    if target == partner:
+        return q.get(partner, 0.0) * (1.0 - protection)
+    return q.get(target, 0.0) + q.get(partner, 0.0) * protection / (m - 1)
+
+
+def accusation_distribution(personality: str, voter: int, alive: Collection[int],
+                            round_num: int, votes: Sequence[Vote],
+                            accusations: Sequence[Accusation]) -> tuple[dict, bool]:
     
-    imps = sum(1 for p in alive if roles[p] == IMPOSTOR)
-    inns = len(alive) - imps
-    if imps == 0:
-        return "innocents"
-    if imps >= inns:
-        return "impostors"
-    return None
+    legal = sorted(p for p in alive if p != voter)
+    if personality in ("QuietBot", "BandwagonerBot"):
+        return {NO_ACCUSATION: 1.0}, False
+    if personality == "RandomBot":
+        d = {t: 0.5 / len(legal) for t in legal}
+        d[NO_ACCUSATION] = 0.5
+        return d, False
+    return base_vote_distribution(personality, voter, alive, round_num,
+                                  votes, accusations), True
 
 
-# --- Tasks 2, 3, 5: the game itself -------------------------------------------
-
-class Game:
-    def __init__(self, seed: int, bot_factory: BotFactory):
-        self.seed = seed
-        self.rng = random.Random(seed)        # the ONE generator for this game
-
-        # Secret pile (never shown to bots except each one's own role/partner)
-        self.roles = assign_roles(self.rng)
-        self.winner: Optional[Winner] = None
-
-        # Public pile (kept as mutable lists here, frozen when handed out)
-        self.alive: list[int] = list(range(N_PLAYERS))
-        self.round = 0
-        self.votes: list[Vote] = []
-        self.accusations: list[Accusation] = []
-        self.eliminations: list[Elimination] = []
-
-        self.bots = [
-            bot_factory(pid, self.roles[pid] == IMPOSTOR,
-                        partner_of(pid, self.roles), self.rng)
-            for pid in range(N_PLAYERS)
-        ]
-
-    # --- views ----------------------------------------------------------------
-
-    def public_state(self) -> PublicState:
-        """A frozen snapshot of everything public, right now."""
-        return PublicState(
-            alive=tuple(self.alive),
-            round=self.round,
-            votes=tuple(self.votes),
-            accusations=tuple(self.accusations),
-            eliminations=tuple(self.eliminations),
-        )
-
-    def view_for(self, pid: int, public: PublicState) -> PlayerView:
-        return PlayerView(
-            id=pid,
-            is_impostor=self.roles[pid] == IMPOSTOR,
-            partner=partner_of(pid, self.roles),
-            public=public,
-        )
-
-    # --- shared death handling -----------------------------------------------
-
-    def _eliminate(self, player: int, cause: str) -> None:
-        assert player in self.alive, f"Tried to kill {player}, who is already dead"
-        self.alive.remove(player)
-        # The role is revealed publicly the moment the player leaves.
-        self.eliminations.append(
-            Elimination(self.round, player, cause, self.roles[player])
-        )
-        self.winner = check_winner(self.alive, self.roles)
-
-    # --- Task 2: night -------------------------------------------------------
-
-    def night(self) -> int:
-        """Impostors kill one living innocent, chosen uniformly at random."""
-        targets = [p for p in self.alive if self.roles[p] == INNOCENT]
-        victim = self.rng.choice(targets)
-        self._eliminate(victim, "night")
-        return victim
-
-    # --- accusations ----------------------------------------------------------
-
-    def accusation_phase(self) -> list[Accusation]:
-        public = self.public_state()       # everyone sees the same snapshot
-        made = []
-        for pid in list(self.alive):
-            target = self.bots[pid].accuse(self.view_for(pid, public))
-            if target is None:
-                continue
-            self._check_target(pid, target, "accused")
-            made.append(Accusation(self.round, pid, target))
-        self.accusations.extend(made)
-        return made
-
-    # --- Task 3: day ---------------------------------------------------------
-
-    def voting_phase(self) -> tuple[list[Vote], int]:
-        """Everyone alive votes (simultaneously), then the top vote-getter is out."""
-        public = self.public_state()       # includes this round's accusations
-        round_votes = []
-        for pid in list(self.alive):
-            target = self.bots[pid].vote(self.view_for(pid, public))
-            if target is None:
-                raise BotError(f"Player {pid} returned None for vote; voting is mandatory")
-            self._check_target(pid, target, "voted for")
-            round_votes.append(Vote(self.round, pid, target))
-
-        assert len(round_votes) == len(self.alive), "Vote count != living players"
-        self.votes.extend(round_votes)
-
-        out = tally_votes(round_votes, self.rng)
-        self._eliminate(out, "vote")
-        return round_votes, out
-
-    def _check_target(self, pid: int, target, verb: str) -> None:
-        bot = type(self.bots[pid]).__name__
-        if not isinstance(target, int) or isinstance(target, bool):
-            raise BotError(f"Player {pid} ({bot}) {verb} {target!r}, which is not a player id")
-        if target == pid:
-            raise BotError(f"Player {pid} ({bot}) {verb} themselves")
-        if target not in self.alive:
-            raise BotError(f"Player {pid} ({bot}) {verb} {target}, who is not alive")
-
-    # --- Task 5: put it together ---------------------------------------------
-
-    def play(self) -> GameRecord:
-        while self.winner is None:
-            self.round += 1
-            if self.round > MAX_ROUNDS:
-                raise RoundCapExceeded(f"Seed {self.seed} passed {MAX_ROUNDS} rounds")
-
-            self.night()
-            if self.winner:
-                break
-
-            self.accusation_phase()
-            self.voting_phase()
-
-        self._check_invariants()
-        return GameRecord(
-            public=self.public_state(),
-            secret=SecretTruth(
-                true_roles=self.roles,
-                seed=self.seed,
-                winner=self.winner,
-                bot_types=tuple(type(b).__name__ for b in self.bots),
-            ),
-        )
-
-    # --- invariants from section 6 of the spec --------------------------------
-
-    def _check_invariants(self) -> None:
-        dead = [e.player for e in self.eliminations]
-        assert len(dead) == len(set(dead)), "Someone was eliminated twice"
-        assert not set(dead) & set(self.alive), "A dead player is still in alive"
-        assert set(dead) | set(self.alive) == set(range(N_PLAYERS)), "A player went missing"
-        assert all(self.roles[e.player] == INNOCENT
-                   for e in self.eliminations if e.cause == "night"), "Night killed an impostor"
-        assert all(e.revealed_role == self.roles[e.player]
-                   for e in self.eliminations), "Revealed role doesn't match true role"
-        assert self.winner is not None, "Game ended without a winner"
-
-        # Replay the deaths to check votes/accusations only ever targeted the living.
-        alive = set(range(N_PLAYERS))
-        for r in range(1, self.round + 1):
-            for e in self.eliminations:
-                if e.round == r and e.cause == "night":
-                    alive.discard(e.player)
-            r_votes = [v for v in self.votes if v.round == r]
-            r_accs = [a for a in self.accusations if a.round == r]
-            for v in r_votes:
-                assert v.voter in alive and v.target in alive and v.voter != v.target
-            for a in r_accs:
-                assert a.accuser in alive and a.target in alive and a.accuser != a.target
-            if r_votes:
-                assert len(r_votes) == len(alive), f"Round {r}: wrong number of votes"
-            for e in self.eliminations:
-                if e.round == r and e.cause == "vote":
-                    alive.discard(e.player)
-
-
-def play_game(seed: int, bot_factory: BotFactory) -> GameRecord:
-    """The one function the batch runner needs: seed in, finished game out."""
-    return Game(seed, bot_factory).play()
+def vote_likelihood_v2(voter: int, target: int, world: Collection[int],
+                       alive_at_vote: Collection[int], personality: str,
+                       round_num: int, votes: Sequence[Vote],
+                       accusations: Sequence[Accusation],
+                       protection: float = PARTNER_PROTECTION) -> float:
+    """P(voter voted for target | world, this seat's personality)."""
+    q = base_vote_distribution(personality, voter, alive_at_vote, round_num,
+                               votes, accusations)
+    return protected_prob(q, target, voter, partner_in_world(voter, world),
+                          alive_at_vote, protection)
