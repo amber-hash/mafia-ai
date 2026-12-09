@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import math
@@ -31,7 +30,7 @@ MODELS = ("v1", "v2", "v3")
 # --- A1: the hypothesis space --------------------------------------------------
 
 def enumerate_worlds(n_players: int, n_impostors: int) -> list[World]:
-    """Every possible set of impostors, as sorted tuples. 28 for 8 players / 2 impostors."""
+    """Every possible set of impostors, as sorted tuples. 66 for 12 players / 2 impostors."""
     return list(combinations(range(n_players), n_impostors))
 
 

@@ -34,7 +34,7 @@ class BotError(Exception):
 
 
 class RoundCapExceeded(RuntimeError):
-    """The game ran past MAX_ROUNDS. With 8 players that can only be a bug."""
+    """The game ran past MAX_ROUNDS. With 12 players that can only be a bug."""
 
 
 # --- the bot contract (Student B implements this) -----------------------------

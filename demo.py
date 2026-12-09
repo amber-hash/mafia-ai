@@ -1,23 +1,3 @@
-"""
-Watch the agent think.
-
-    python demo.py --seed 222                 one game, suspicion after each round
-    python demo.py --seed 222 --compare       joint vs per-player, side by side
-    python demo.py --seed 222 --pause         press Enter between rounds
-    python demo.py --seed 222 --hide-roles    no answer key until the end
-    python demo.py --transcript               plain text, no inference (week 1 view)
-
-This is the live part of the demonstration. Everything else in the project is a
-table or a figure; this is the only place where you can watch the belief move as
-the evidence arrives.
-
-Seed 222 is the case study from NOTES.md section 6: at round 3 the joint agent
-holds players 1 and 3 at 0.610 and 0.480 - summing to 1.09, meaning "exactly one
-of these two" - and by round 4 it has both at about 0.90. Run it with --compare
-and the per-player agent sits at the base rate throughout, because it has no way
-to represent a belief about a pair.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -125,6 +105,56 @@ def render_round(rec, r, pal, agents, reveal):
         print(row)
 
 
+def render_reasoning(rec, r, pal, n_show=5):
+    """Open up the posterior: show the leading HYPOTHESES, not just the marginals.
+
+    This is the part the bars cannot show. A per-player number like P(1) = 0.610
+    is not a belief the agent holds directly - it is a SUM over every pair that
+    contains player 1. Printing the pairs makes that visible, and makes it
+    obvious why a model with one number per player cannot represent the same
+    thing.
+    """
+    from mafia.inference import posterior
+
+    snap = state_at_round(rec.public, r)
+    if len(snap.alive) < 3:
+        return
+    worlds, probs = posterior(snap, model="v3", use_accusations=True)
+    ranked = sorted(zip(worlds, probs), key=lambda t: -t[1])
+    truth = {i for i, role in enumerate(rec.secret.true_roles) if role == IMPOSTOR}
+
+    # What the agent thought one round ago, so we can show movement.
+    before = {}
+    if r > 1:
+        pw, pp = posterior(state_at_round(rec.public, r - 1),
+                           model="v3", use_accusations=True)
+        before = dict(zip(pw, pp))
+
+    print(pal.dim(f"\n  why — leading hypotheses ({len(worlds)} pairs considered)"))
+    for pair, prob in ranked[:n_show]:
+        was = before.get(pair)
+        move = ""
+        if was is not None:
+            d = prob - was
+            arrow = "\u2191" if d > 0.005 else ("\u2193" if d < -0.005 else " ")
+            move = pal.dim(f"  {arrow}{abs(d):.3f}")
+        label = "{" + ", ".join(str(x) for x in pair) + "}"
+        b = bar(prob, 16)
+        if set(pair) == truth:
+            b, label = pal.red(b), pal.red(label)
+        print(f"    {label:<10} {b} {prob:.3f}{move}")
+
+    # Decompose the leading player's marginal into the pairs that build it.
+    lead = max(snap.alive, key=lambda q: sum(pr for w, pr in zip(worlds, probs) if q in w))
+    parts = sorted(((w, pr) for w, pr in zip(worlds, probs) if lead in w),
+                   key=lambda t: -t[1])
+    total = sum(pr for _, pr in parts)
+    shown = " + ".join(f"{pr:.3f} from {{{', '.join(str(x) for x in w)}}}"
+                       for w, pr in parts[:3])
+    print(pal.dim(f"    P(player {lead}) = {total:.3f} = {shown} + …"))
+    print(pal.dim("    a sum over pairs, which is what a per-player model cannot hold"))
+
+
 def summary(rec, pal, agents):
     truth = sorted(i for i, role in enumerate(rec.secret.true_roles) if role == IMPOSTOR)
     print("\n" + pal.dim(RULE * 72))
@@ -152,6 +182,8 @@ def main():
                     help="222 is the case study from NOTES.md")
     ap.add_argument("--compare", action="store_true",
                     help="show the per-player agent alongside the joint one")
+    ap.add_argument("--explain", action="store_true",
+                    help="also show the leading impostor-pair hypotheses")
     ap.add_argument("--pause", action="store_true",
                     help="wait for Enter between rounds (for presenting)")
     ap.add_argument("--hide-roles", action="store_true",
@@ -181,6 +213,8 @@ def main():
 
     for r in range(1, rec.public.round + 1):
         render_round(rec, r, pal, agents, reveal=not args.hide_roles)
+        if args.explain:
+            render_reasoning(rec, r, pal)
         if args.pause and r < rec.public.round:
             try:
                 input(pal.dim("\n  [Enter]"))
